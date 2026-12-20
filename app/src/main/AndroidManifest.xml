@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Needed for Firebase and the Google Books API -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.FinalExam2026">
+
+        <!-- Launcher -->
+        <activity
+            android:name=".ui.auth.SplashActivity"
+            android:exported="true"
+            android:theme="@style/Theme.PustakaKu.Splash">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Authentication -->
+        <activity android:name=".ui.auth.LoginActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.auth.RegisterActivity" android:windowSoftInputMode="adjustResize" />
+
+        <!-- Member -->
+        <activity android:name=".ui.member.MemberHomeActivity" android:launchMode="singleTop" />
+        <activity android:name=".ui.member.CatalogActivity" android:windowSoftInputMode="adjustPan" />
+        <activity android:name=".ui.member.BookDetailActivity" />
+        <activity android:name=".ui.member.BorrowRequestActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.member.MyBorrowingsActivity" />
+
+        <!-- Shared by both roles -->
+        <activity android:name=".ui.common.ProfileActivity" />
+
+        <!-- Admin -->
+        <activity android:name=".ui.admin.AdminDashboardActivity" android:launchMode="singleTop" />
+        <activity android:name=".ui.admin.BookManagementActivity" android:windowSoftInputMode="adjustPan" />
+        <activity android:name=".ui.admin.AddEditBookActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.admin.BulkImportActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.admin.BorrowingManagementActivity" />
+        <activity android:name=".ui.admin.ReturnManagementActivity" />
+    </application>
+
+</manifest>

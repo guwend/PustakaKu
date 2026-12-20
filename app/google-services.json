@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "35982732514",
+    "project_id": "finalexam2026-dc65e",
+    "storage_bucket": "finalexam2026-dc65e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:35982732514:android:92cfbd412e939085cfc2bb",
+        "android_client_info": {
+          "package_name": "com.example.finalexam2026"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBd9-aCIfE5f6JRxsAXjDhvZO3GG0GcEGs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

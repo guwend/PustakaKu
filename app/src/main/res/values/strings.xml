@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">PustakaKu</string>
+    <string name="app_tagline">Library Management System</string>
+
+    <!-- Book categories (used by Spinner in AddEditBookActivity and chips in catalog) -->
+    <string-array name="book_categories">
+        <item>Fiction</item>
+        <item>Science</item>
+        <item>Technology</item>
+        <item>Business</item>
+        <item>History</item>
+        <item>Self-Development</item>
+        <item>Education</item>
+        <item>Other</item>
+    </string-array>
+
+    <!-- Pickup location (Spinner in BorrowRequestActivity) -->
+    <string-array name="pickup_locations">
+        <item>Main Library - 1st Floor</item>
+        <item>Engineering Faculty Library</item>
+        <item>Digital Reading Room</item>
+    </string-array>
+
+    <string name="library_rules">I agree to the library borrowing rules and the late return policy (a fine of Rp 1.000 per day for late returns, and damaged or lost books must be replaced).</string>
+</resources>

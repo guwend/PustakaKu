@@ -1,0 +1,151 @@
+package com.example.finalexam2026.adapter;
+
+import android.annotation.SuppressLint;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.example.finalexam2026.R;
+import com.example.finalexam2026.model.BorrowRecord;
+import com.example.finalexam2026.util.Constants;
+import com.example.finalexam2026.util.DateUtils;
+import com.example.finalexam2026.util.ImageUtils;
+import com.example.finalexam2026.util.StatusUtils;
+import com.google.android.material.button.MaterialButton;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Borrowing records list. One adapter, three modes:
+ *  MEMBER          - member's own history, "Cancel" button on Pending requests
+ *  ADMIN_REQUESTS  - pending requests with Approve / Reject
+ *  ADMIN_RETURNS   - borrowed books with Process Return and an overdue warning
+ */
+public class BorrowingAdapter extends RecyclerView.Adapter<BorrowingAdapter.ViewHolder> {
+
+    public enum Mode { MEMBER, ADMIN_REQUESTS, ADMIN_RETURNS }
+
+    public interface Listener {
+        /** Approve / Process Return / (member) nothing. */
+        void onPrimaryAction(BorrowRecord record);
+
+        /** Reject / Cancel request. */
+        void onSecondaryAction(BorrowRecord record);
+    }
+
+    private final List<BorrowRecord> records = new ArrayList<>();
+    private final Mode mode;
+    private final Listener listener;
+
+    public BorrowingAdapter(Mode mode, Listener listener) {
+        this.mode = mode;
+        this.listener = listener;
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    public void submitList(List<BorrowRecord> newRecords) {
+        records.clear();
+        records.addAll(newRecords);
+        notifyDataSetChanged();
+    }
+
+    @NonNull
+    @Override
+    public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        return new ViewHolder(LayoutInflater.from(parent.getContext())
+                .inflate(R.layout.item_borrowing, parent, false));
+    }
+
+    @SuppressLint("SetTextI18n")
+    @Override
+    public void onBindViewHolder(@NonNull ViewHolder h, int position) {
+        BorrowRecord r = records.get(position);
+        h.tvTitle.setText(r.getBookTitle());
+        StatusUtils.applyStatusBadge(h.tvStatus, r.getStatus());
+        ImageUtils.loadCover(h.ivCover, r.getCoverUrl());
+        h.tvPickup.setText("Pickup: " + r.getPickupLocation() + "  •  " + r.getDurationDays() + " days");
+
+        String dates;
+        if (Constants.STATUS_RETURNED.equals(r.getStatus())) {
+            dates = "Borrowed " + DateUtils.format(r.getBorrowDate()) + "  →  Returned " + DateUtils.format(r.getReturnDate());
+        } else {
+            dates = "Borrow " + DateUtils.format(r.getBorrowDate()) + "  →  Due " + DateUtils.format(r.getExpectedReturnDate());
+        }
+        h.tvDates.setText(dates);
+
+        // Member name is only interesting for admins
+        if (mode == Mode.MEMBER) {
+            h.tvMember.setVisibility(View.GONE);
+        } else {
+            h.tvMember.setVisibility(View.VISIBLE);
+            h.tvMember.setText(r.getUserName() + " (" + r.getMemberId() + ")");
+        }
+
+        // Extra line: notes for requests, overdue warning for active loans
+        h.tvExtra.setVisibility(View.GONE);
+        long overdue = DateUtils.daysOverdue(r.getExpectedReturnDate());
+        if (Constants.STATUS_APPROVED.equals(r.getStatus()) && overdue > 0) {
+            h.tvExtra.setVisibility(View.VISIBLE);
+            h.tvExtra.setTextColor(ContextCompat.getColor(h.itemView.getContext(), R.color.error));
+            h.tvExtra.setText("Overdue by " + overdue + (overdue == 1 ? " day" : " days"));
+        } else if (mode == Mode.ADMIN_REQUESTS && r.getNotes() != null && !r.getNotes().isEmpty()) {
+            h.tvExtra.setVisibility(View.VISIBLE);
+            h.tvExtra.setTextColor(ContextCompat.getColor(h.itemView.getContext(), R.color.text_primary));
+            h.tvExtra.setText("Note: " + r.getNotes());
+        }
+
+        // Action buttons depend on mode and status
+        h.layoutActions.setVisibility(View.GONE);
+        h.btnPrimary.setVisibility(View.VISIBLE);
+        h.btnSecondary.setVisibility(View.VISIBLE);
+        if (mode == Mode.ADMIN_REQUESTS) {
+            h.layoutActions.setVisibility(View.VISIBLE);
+            h.btnPrimary.setText("Approve");
+            h.btnSecondary.setText("Reject");
+        } else if (mode == Mode.ADMIN_RETURNS) {
+            h.layoutActions.setVisibility(View.VISIBLE);
+            h.btnPrimary.setText("Process Return");
+            h.btnSecondary.setVisibility(View.GONE);
+        } else if (Constants.STATUS_PENDING.equals(r.getStatus())) {
+            h.layoutActions.setVisibility(View.VISIBLE);
+            h.btnPrimary.setVisibility(View.GONE);
+            h.btnSecondary.setText("Cancel Request");
+        }
+        h.btnPrimary.setOnClickListener(v -> listener.onPrimaryAction(r));
+        h.btnSecondary.setOnClickListener(v -> listener.onSecondaryAction(r));
+    }
+
+    @Override
+    public int getItemCount() {
+        return records.size();
+    }
+
+    public static class ViewHolder extends RecyclerView.ViewHolder {
+        final ImageView ivCover;
+        final TextView tvTitle, tvStatus, tvMember, tvPickup, tvDates, tvExtra;
+        final LinearLayout layoutActions;
+        final MaterialButton btnPrimary, btnSecondary;
+
+        ViewHolder(@NonNull View itemView) {
+            super(itemView);
+            ivCover = itemView.findViewById(R.id.ivCover);
+            tvTitle = itemView.findViewById(R.id.tvTitle);
+            tvStatus = itemView.findViewById(R.id.tvStatus);
+            tvMember = itemView.findViewById(R.id.tvMember);
+            tvPickup = itemView.findViewById(R.id.tvPickup);
+            tvDates = itemView.findViewById(R.id.tvDates);
+            tvExtra = itemView.findViewById(R.id.tvExtra);
+            layoutActions = itemView.findViewById(R.id.layoutActions);
+            btnPrimary = itemView.findViewById(R.id.btnPrimary);
+            btnSecondary = itemView.findViewById(R.id.btnSecondary);
+        }
+    }
+}
