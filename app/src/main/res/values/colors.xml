@@ -14,6 +14,7 @@
     <color name="text_secondary">#5F6B7A</color>
     <color name="divider">#E3E8EF</color>
     <color name="status_returned">#6C7A89</color>
+    <color name="chat_incoming_text">#172536</color>
 
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>

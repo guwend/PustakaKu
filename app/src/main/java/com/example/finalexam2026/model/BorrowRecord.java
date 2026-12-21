@@ -21,6 +21,8 @@ public class BorrowRecord {
     private Date expectedReturnDate;
     private Date returnDate;
     private String status;
+    /** Shared by all requests submitted together from one borrowing form. */
+    private String groupId;
 
     /** Empty constructor required by Firestore's toObject(). */
     public BorrowRecord() {
@@ -67,4 +69,7 @@ public class BorrowRecord {
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+
+    public String getGroupId() { return groupId; }
+    public void setGroupId(String groupId) { this.groupId = groupId; }
 }

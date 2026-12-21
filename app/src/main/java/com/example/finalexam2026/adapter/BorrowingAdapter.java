@@ -25,7 +25,8 @@ import java.util.List;
 
 /**
  * Borrowing records list. One adapter, three modes:
- *  MEMBER          - member's own history, "Cancel" button on Pending requests
+ *  MEMBER          - member's own history, "Cancel" button on Pending requests and
+ *                    "Chat Admin" on Pending / Approved / Rejected records
  *  ADMIN_REQUESTS  - pending requests with Approve / Reject
  *  ADMIN_RETURNS   - borrowed books with Process Return and an overdue warning
  */
@@ -39,6 +40,9 @@ public class BorrowingAdapter extends RecyclerView.Adapter<BorrowingAdapter.View
 
         /** Reject / Cancel request. */
         void onSecondaryAction(BorrowRecord record);
+
+        /** Member only: chat with the librarian about this record. */
+        default void onChat(BorrowRecord record) { }
     }
 
     private final List<BorrowRecord> records = new ArrayList<>();
@@ -106,6 +110,7 @@ public class BorrowingAdapter extends RecyclerView.Adapter<BorrowingAdapter.View
         h.layoutActions.setVisibility(View.GONE);
         h.btnPrimary.setVisibility(View.VISIBLE);
         h.btnSecondary.setVisibility(View.VISIBLE);
+        h.btnChat.setVisibility(View.GONE);
         if (mode == Mode.ADMIN_REQUESTS) {
             h.layoutActions.setVisibility(View.VISIBLE);
             h.btnPrimary.setText("Approve");
@@ -114,11 +119,18 @@ public class BorrowingAdapter extends RecyclerView.Adapter<BorrowingAdapter.View
             h.layoutActions.setVisibility(View.VISIBLE);
             h.btnPrimary.setText("Process Return");
             h.btnSecondary.setVisibility(View.GONE);
-        } else if (Constants.STATUS_PENDING.equals(r.getStatus())) {
-            h.layoutActions.setVisibility(View.VISIBLE);
+        } else {
+            // MEMBER: chat about any request that is still open or was just decided
+            boolean pending = Constants.STATUS_PENDING.equals(r.getStatus());
+            boolean canChat = pending || Constants.STATUS_APPROVED.equals(r.getStatus())
+                    || Constants.STATUS_REJECTED.equals(r.getStatus());
+            h.layoutActions.setVisibility(canChat ? View.VISIBLE : View.GONE);
+            h.btnChat.setVisibility(canChat ? View.VISIBLE : View.GONE);
             h.btnPrimary.setVisibility(View.GONE);
+            h.btnSecondary.setVisibility(pending ? View.VISIBLE : View.GONE);
             h.btnSecondary.setText("Cancel Request");
         }
+        h.btnChat.setOnClickListener(v -> listener.onChat(r));
         h.btnPrimary.setOnClickListener(v -> listener.onPrimaryAction(r));
         h.btnSecondary.setOnClickListener(v -> listener.onSecondaryAction(r));
     }
@@ -132,7 +144,7 @@ public class BorrowingAdapter extends RecyclerView.Adapter<BorrowingAdapter.View
         final ImageView ivCover;
         final TextView tvTitle, tvStatus, tvMember, tvPickup, tvDates, tvExtra;
         final LinearLayout layoutActions;
-        final MaterialButton btnPrimary, btnSecondary;
+        final MaterialButton btnPrimary, btnSecondary, btnChat;
 
         ViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -146,6 +158,7 @@ public class BorrowingAdapter extends RecyclerView.Adapter<BorrowingAdapter.View
             layoutActions = itemView.findViewById(R.id.layoutActions);
             btnPrimary = itemView.findViewById(R.id.btnPrimary);
             btnSecondary = itemView.findViewById(R.id.btnSecondary);
+            btnChat = itemView.findViewById(R.id.btnChat);
         }
     }
 }

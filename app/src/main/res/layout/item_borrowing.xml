@@ -101,6 +101,21 @@
             android:orientation="horizontal"
             android:visibility="gone">
 
+            <!-- Member only: open the private chat with the librarian about this book -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnChat"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:text="Chat Admin"
+                android:textColor="@color/navy_primary"
+                android:visibility="gone"
+                app:icon="@drawable/ic_chat"
+                app:iconSize="16dp"
+                app:iconTint="@color/navy_primary"
+                app:strokeColor="@color/navy_primary" />
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSecondary"
                 style="@style/Widget.Material3.Button.OutlinedButton"

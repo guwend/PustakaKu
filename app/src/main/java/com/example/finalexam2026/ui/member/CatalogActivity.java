@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.View;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -14,9 +15,11 @@ import com.example.finalexam2026.R;
 import com.example.finalexam2026.adapter.BookAdapter;
 import com.example.finalexam2026.model.Book;
 import com.example.finalexam2026.ui.BaseActivity;
+import com.example.finalexam2026.util.BorrowCartManager;
 import com.example.finalexam2026.util.Constants;
 import com.example.finalexam2026.util.NavHelper;
 import com.example.finalexam2026.util.UiUtils;
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.textfield.TextInputEditText;
@@ -30,6 +33,10 @@ import java.util.Locale;
 /**
  * Full catalog as a 2-column grid. Books are loaded once from Firestore,
  * then searched (title / author / ISBN) and filtered by category on the device.
+ *
+ * Multi-select: the "+" on a card (or a long-press) adds the book to the
+ * {@link BorrowCartManager}. A floating bar then offers "Borrow Selected", which opens
+ * one borrowing form for all selected books. The selection survives search and filters.
  */
 public class CatalogActivity extends BaseActivity {
 
@@ -41,7 +48,10 @@ public class CatalogActivity extends BaseActivity {
     private ProgressBar progressBar;
     private TextView tvEmpty, tvResultCount;
     private TextInputEditText etSearch;
+    private MaterialCardView cardSelectionBar;
+    private TextView tvSelectedCount;
     private String selectedCategory = ALL;
+    private final BorrowCartManager cart = BorrowCartManager.getInstance();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -55,6 +65,10 @@ public class CatalogActivity extends BaseActivity {
         tvEmpty = findViewById(R.id.tvEmpty);
         tvResultCount = findViewById(R.id.tvResultCount);
         etSearch = findViewById(R.id.etSearch);
+        cardSelectionBar = findViewById(R.id.cardSelectionBar);
+        tvSelectedCount = findViewById(R.id.tvSelectedCount);
+        ((TextView) findViewById(R.id.tvSelectedHint))
+                .setText("Max " + Constants.MAX_ACTIVE_BORROWINGS + " books per request");
 
         adapter = new BookAdapter(false, book -> {
             // Intent: pass the Book object and its ID to the detail screen
@@ -63,8 +77,16 @@ public class CatalogActivity extends BaseActivity {
             intent.putExtra(Constants.EXTRA_BOOK_ID, book.getBookId());
             startActivity(intent);
         });
+        adapter.setOnSelectToggleListener(this::toggleSelection);
         rvBooks.setLayoutManager(new GridLayoutManager(this, 2));
         rvBooks.setAdapter(adapter);
+
+        findViewById(R.id.btnClearSelection).setOnClickListener(v -> {
+            cart.clear();
+            adapter.refreshSelection();
+            updateSelectionBar();
+        });
+        findViewById(R.id.btnBorrowSelected).setOnClickListener(v -> openBorrowForm());
 
         // Values passed from MemberHomeActivity (search text or category chip)
         String initialQuery = getIntent().getStringExtra(Constants.EXTRA_QUERY);
@@ -84,6 +106,47 @@ public class CatalogActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         loadBooks(); // refresh so stock numbers stay current
+        // The borrowing form may have removed books from the selection
+        adapter.refreshSelection();
+        updateSelectionBar();
+    }
+
+    // ---------------------------------------------------------------- multi-select
+
+    private void toggleSelection(Book book) {
+        if (cart.contains(book.getBookId())) {
+            cart.remove(book.getBookId());
+        } else if (!book.isAvailable()) {
+            toast("Book is currently out of stock");
+        } else if (cart.isFull()) {
+            toast("You can borrow up to " + Constants.MAX_ACTIVE_BORROWINGS + " books at once");
+        } else {
+            cart.add(book);
+        }
+        updateSelectionBar();
+    }
+
+    /** Shows the floating bar while something is selected and keeps the last row visible above it. */
+    private void updateSelectionBar() {
+        int count = cart.size();
+        boolean show = count > 0;
+        if (show) tvSelectedCount.setText(count + (count == 1 ? " book selected" : " books selected"));
+        if (show != (cardSelectionBar.getVisibility() == View.VISIBLE)) {
+            cardSelectionBar.setVisibility(show ? View.VISIBLE : View.GONE);
+            float density = getResources().getDisplayMetrics().density;
+            int bottom = Math.round((show ? 96 : 10) * density);
+            rvBooks.setPadding(rvBooks.getPaddingLeft(), rvBooks.getPaddingTop(),
+                    rvBooks.getPaddingRight(), bottom);
+        }
+    }
+
+    /** Intent: pass every selected Book to the borrowing form. */
+    private void openBorrowForm() {
+        if (cart.size() == 0) return;
+        Intent intent = new Intent(this, BorrowRequestActivity.class);
+        intent.putExtra(Constants.EXTRA_BOOKS, cart.getBooks());
+        intent.putExtra(Constants.EXTRA_FROM_CART, true);
+        startActivity(intent);
     }
 
     private void setupCategoryChips() {
@@ -115,6 +178,7 @@ public class CatalogActivity extends BaseActivity {
                         if (book != null) {
                             book.setBookId(doc.getId());
                             allBooks.add(book);
+                            cart.refresh(book); // keep stock numbers of selected books current
                         }
                     }
                     applyFilter();

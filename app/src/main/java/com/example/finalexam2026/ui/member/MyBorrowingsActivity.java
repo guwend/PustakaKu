@@ -1,5 +1,6 @@
 package com.example.finalexam2026.ui.member;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -11,6 +12,7 @@ import com.example.finalexam2026.R;
 import com.example.finalexam2026.adapter.BorrowingAdapter;
 import com.example.finalexam2026.model.BorrowRecord;
 import com.example.finalexam2026.ui.BaseActivity;
+import com.example.finalexam2026.ui.common.PrivateChatActivity;
 import com.example.finalexam2026.util.Constants;
 import com.example.finalexam2026.util.NavHelper;
 import com.example.finalexam2026.util.UiUtils;
@@ -25,7 +27,10 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 
-/** The member's borrowing history, filterable by status. Pending requests can be cancelled. */
+/**
+ * The member's borrowing history, filterable by status. Pending requests can be cancelled,
+ * and "Chat Admin" opens the member's private chat with the book as context.
+ */
 public class MyBorrowingsActivity extends BaseActivity {
 
     private static final String ALL = "All";
@@ -53,6 +58,7 @@ public class MyBorrowingsActivity extends BaseActivity {
         adapter = new BorrowingAdapter(BorrowingAdapter.Mode.MEMBER, new BorrowingAdapter.Listener() {
             @Override public void onPrimaryAction(BorrowRecord record) { }
             @Override public void onSecondaryAction(BorrowRecord record) { confirmCancel(record); }
+            @Override public void onChat(BorrowRecord record) { openChat(record); }
         });
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
         recyclerView.setAdapter(adapter);
@@ -111,6 +117,16 @@ public class MyBorrowingsActivity extends BaseActivity {
                 ? "You have not borrowed any books yet.\nFind one in the Catalog!"
                 : "No " + selectedFilter.toLowerCase() + " borrowings");
         UiUtils.showListState(progressBar, recyclerView, tvEmpty, false, filtered.isEmpty());
+    }
+
+    /** Intent: the member's own chat room, with a "Regarding: <book>" banner. */
+    private void openChat(BorrowRecord record) {
+        FirebaseUser user = auth.getCurrentUser();
+        if (user == null) return;
+        Intent intent = new Intent(this, PrivateChatActivity.class);
+        intent.putExtra(Constants.EXTRA_MEMBER_UID, user.getUid());
+        intent.putExtra(Constants.EXTRA_BOOK_TITLE, record.getBookTitle());
+        startActivity(intent);
     }
 
     private void confirmCancel(BorrowRecord record) {

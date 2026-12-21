@@ -83,6 +83,7 @@
                 <include android:id="@+id/actionAdd" layout="@layout/row_action" />
                 <include android:id="@+id/actionBulk" layout="@layout/row_action" />
                 <include android:id="@+id/actionRequests" layout="@layout/row_action" />
+                <include android:id="@+id/actionMessages" layout="@layout/row_action" />
                 <include android:id="@+id/actionReturns" layout="@layout/row_action" />
             </LinearLayout>
         </ScrollView>

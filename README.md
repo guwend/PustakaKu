@@ -11,21 +11,21 @@ An Android app (Java + XML) for managing a campus library. **Members** browse th
 | Role | Screens |
 |---|---|
 | Everyone | Splash (session + role check), Login, Register (always creates a `member`), Profile (change password, logout) |
-| Member | Home (greeting, search, categories, recently added), Catalog (2-column grid, search, category filter), Book Detail, **Borrow Request form**, My Borrowings (status filter, cancel pending) |
-| Admin | Dashboard (4 live counters), Book Management (search, stock indicator, edit/delete), Add/Edit Book (**Google Books / Open Library import**), **Bulk Import** (many ISBNs at once), Borrowing Requests (approve/reject), Return Management (process return, overdue warning) |
+| Member | Home (greeting, search, categories, recently added), Catalog (2-column grid, search, category filter, **multi-select borrow list**), Book Detail, **Borrow Request form** (one or several books), My Borrowings (status filter, cancel pending, **Chat Admin**), **Private chat with the librarian** (also from Profile) |
+| Admin | Dashboard (4 live counters), Book Management (search, stock indicator, edit/delete), Add/Edit Book (**Google Books / Open Library import**), **Bulk Import** (many ISBNs at once), Borrowing Requests (approve/reject), Return Management (process return, overdue warning), **Member Messages** inbox (live unread badge, reply in each member's private room) |
 
 ### Course requirements → where they are
 
 | Requirement | Implementation |
 |---|---|
-| Intent & Activity | 14 Activities. `Book` is passed with `Intent.putExtra` from `CatalogActivity` → `BookDetailActivity` → `BorrowRequestActivity`. Search text and category are passed from Home → Catalog. Bottom navigation opens Activities with explicit Intents (`util/NavHelper.java`). |
+| Intent & Activity | 17 Activities. `Book` is passed with `Intent.putExtra` from `CatalogActivity` → `BookDetailActivity` → `BorrowRequestActivity`. The selected books (`ArrayList<Book>`) are passed from `CatalogActivity` → `BorrowRequestActivity`. Search text and category are passed from Home → Catalog. The member's uid and the book title are passed from My Borrowings → `PrivateChatActivity`, and the member's uid/name/ID from `AdminChatListActivity` → `PrivateChatActivity`. Bottom navigation opens Activities with explicit Intents (`util/NavHelper.java`). |
 | Text Input | `BorrowRequestActivity`: Member ID and Notes (`TextInputEditText`) |
 | Password Input | `BorrowRequestActivity`: password confirmation with visibility toggle. It is verified with Firebase `reauthenticate()`. |
 | Spinner | `BorrowRequestActivity`: pickup location. `AddEditBookActivity`: category. |
 | CheckBox | `BorrowRequestActivity`: agree to the borrowing rules. `RegisterActivity`: terms. |
 | SeekBar | `BorrowRequestActivity`: duration of 1–14 days, which updates the expected return date live. `AddEditBookActivity`: stock of 1–50. |
 | Button | `BorrowRequestActivity`: **Submit Request** (`MaterialButton`) |
-| Database | Firebase Auth + Cloud Firestore (`users`, `books`, `borrowings`). Approve and return use Firestore **transactions** to keep the stock consistent. |
+| Database | Firebase Auth + Cloud Firestore (`users`, `books`, `borrowings`). Approve and return use Firestore **transactions** to keep the stock consistent. A multi-book request is saved with one **WriteBatch** (all or nothing). |
 | SharedPreferences | `util/SessionManager.java` caches the logged-in user's name, role and member ID. |
 
 ---
@@ -34,18 +34,20 @@ An Android app (Java + XML) for managing a campus library. **Members** browse th
 
 ```
 app/src/main/java/com/example/finalexam2026/
-├── model/        User, Book, BorrowRecord          (Firestore POJOs)
+├── model/        User, Book, BorrowRecord, ChatRoom, ChatMessage   (Firestore POJOs)
 ├── api/          GoogleBooksApi, ApiClient, GoogleBooksResponse   (Retrofit)
-├── adapter/      BookAdapter, AdminBookAdapter, BorrowingAdapter  (RecyclerView)
-├── util/         Constants, SessionManager, NavHelper, DateUtils, StatusUtils, ImageUtils, UiUtils
+├── adapter/      BookAdapter, SelectedBookAdapter, AdminBookAdapter, BorrowingAdapter,
+│                 ChatMessageAdapter, ChatRoomAdapter  (RecyclerView)
+├── util/         Constants, SessionManager, BorrowCartManager, NavHelper, DateUtils, StatusUtils, ImageUtils, UiUtils
 └── ui/
     ├── BaseActivity.java     (edge-to-edge insets, Firebase instances, helpers)
     ├── auth/     SplashActivity, LoginActivity, RegisterActivity
     ├── member/   MemberHomeActivity, CatalogActivity, BookDetailActivity,
     │             BorrowRequestActivity, MyBorrowingsActivity
-    ├── common/   ProfileActivity
+    ├── common/   ProfileActivity, PrivateChatActivity
     └── admin/    AdminDashboardActivity, BookManagementActivity, AddEditBookActivity,
-                  BulkImportActivity, BorrowingManagementActivity, ReturnManagementActivity
+                  BulkImportActivity, BorrowingManagementActivity, ReturnManagementActivity,
+                  AdminChatListActivity
 ```
 
 Libraries: Material Components 3, RecyclerView, SwipeRefreshLayout, Firebase Auth, Cloud Firestore, Glide (covers), Retrofit + Gson (Google Books, Open Library).
@@ -99,11 +101,34 @@ service cloud.firestore {
       allow delete: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid
                     && resource.data.status == 'Pending');
     }
+
+    // Private chat: one room per member, the document ID is the member's uid.
+    // A member can only reach chats/{their own uid}; an admin can reach every room.
+    match /chats/{memberUid} {
+      function ownRoomOrAdmin() {
+        return signedIn() && (request.auth.uid == memberUid || isAdmin());
+      }
+      allow read, create, update: if ownRoomOrAdmin();
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if ownRoomOrAdmin();
+        // The sender must be the signed-in user, with their real role
+        allow create: if ownRoomOrAdmin()
+                      && request.resource.data.senderUid == request.auth.uid
+                      && ((isAdmin() && request.resource.data.senderRole == 'admin')
+                          || (!isAdmin() && request.resource.data.senderRole == 'member'));
+        allow update: if false;          // messages can't be edited
+        allow delete: if isAdmin();
+      }
+    }
   }
 }
 ```
 
 No composite indexes are needed. Every query uses a single `where` or a single `orderBy`, and the rest is sorted on the device.
+
+> **After adding the chat feature:** open **Firebase Console → Firestore Database → Rules**, replace the rules with the block above (it now includes `match /chats/...`) and click **Publish**. Without it, the chat screens show *Missing or insufficient permissions*.
 
 ### Data model
 
@@ -111,7 +136,13 @@ No composite indexes are needed. Every query uses a single `where` or a single `
 |---|---|
 | `users/{uid}` | `uid`, `name`, `email`, `role` (`member`/`admin`), `memberId` (e.g. `PK2026-48213`), `createdAt` |
 | `books/{bookId}` | `bookId`, `isbn`, `title`, `author`, `publisher`, `publishedDate`, `category`, `description`, `coverUrl`, `totalStock`, `availableStock`, `createdAt` |
-| `borrowings/{borrowId}` | `borrowId`, `userId`, `userName`, `memberId`, `bookId`, `bookTitle`, `coverUrl`, `pickupLocation`, `notes`, `durationDays`, `borrowDate`, `expectedReturnDate`, `returnDate`, `status` (`Pending`/`Approved`/`Rejected`/`Returned`) |
+| `borrowings/{borrowId}` | `borrowId`, `userId`, `userName`, `memberId`, `bookId`, `bookTitle`, `coverUrl`, `pickupLocation`, `notes`, `durationDays`, `borrowDate`, `expectedReturnDate`, `returnDate`, `status` (`Pending`/`Approved`/`Rejected`/`Returned`), `groupId` (same for books requested together) |
+| `chats/{memberUid}` | `memberUid`, `memberName`, `memberId`, `lastMessage`, `lastSenderRole`, `lastTimestamp`, `unreadByAdmin`, `unreadByMember` |
+| `chats/{memberUid}/messages/{messageId}` | `messageId`, `senderUid`, `senderRole` (`member`/`admin`), `text`, `timestamp` (server time), `bookRefTitle` (optional) |
+
+Borrowing several books at once: in the **Catalog**, tap the **+** in the corner of a card (or long-press the card) to select it. A bar shows "N books selected" with **Clear** and **Borrow Selected**. The form lists the selected books (each with an **X** to remove it) and creates **one `borrowings` document per book** with the same form data, so admin approval and stock tracking work per book. A member can have at most 3 active (Pending + Approved) borrowings (`Constants.MAX_ACTIVE_BORROWINGS`).
+
+Private chat: every member has **one isolated room** at `chats/{memberUid}` (their Firebase Auth uid is the document ID, so conversations never mix). A member opens it with **Chat Admin** on a borrowing card (the book is shown as *Regarding: …* and attached to the messages) or **Chat with Librarian** in Profile. The admin sees all rooms in **Member Messages**, newest first. Messages arrive in real time (`addSnapshotListener`), are ordered by the server timestamp, and each send updates the room's last message and the other side's unread counter in one `WriteBatch`.
 
 Borrowing flow: **Pending** (the member submits) → **Approved** (the admin approves, `availableStock - 1`) → **Returned** (the admin processes the return, `availableStock + 1`). The admin can also move a Pending request to **Rejected**.
 

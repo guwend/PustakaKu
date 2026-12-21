@@ -1,5 +1,6 @@
 package com.example.finalexam2026.ui.common;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -10,19 +11,25 @@ import androidx.appcompat.app.AlertDialog;
 import com.example.finalexam2026.R;
 import com.example.finalexam2026.model.User;
 import com.example.finalexam2026.ui.BaseActivity;
+import com.example.finalexam2026.ui.admin.AdminChatListActivity;
 import com.example.finalexam2026.util.Constants;
 import com.example.finalexam2026.util.DateUtils;
 import com.example.finalexam2026.util.NavHelper;
 import com.example.finalexam2026.util.SessionManager;
 import com.example.finalexam2026.util.UiUtils;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.firebase.auth.EmailAuthProvider;
 import com.google.firebase.auth.FirebaseUser;
 
-/** Profile for both roles: account info, change password and logout. */
+/**
+ * Profile for both roles: account info, private chat, change password and logout.
+ * Members get "Chat with Librarian" (their own chat room, with an unread count);
+ * admins get "Member Messages" (the chat inbox).
+ */
 public class ProfileActivity extends BaseActivity {
 
     private SessionManager session;
@@ -41,8 +48,31 @@ public class ProfileActivity extends BaseActivity {
         bindProfile(session.getName(), session.getEmail(), session.getRole(), session.getMemberId(), null);
         loadProfile();
 
+        MaterialButton btnChat = findViewById(R.id.btnChat);
+        if (session.isAdmin()) {
+            btnChat.setText("Member Messages");
+            btnChat.setOnClickListener(v -> startActivity(new Intent(this, AdminChatListActivity.class)));
+        } else {
+            btnChat.setOnClickListener(v -> startActivity(new Intent(this, PrivateChatActivity.class)));
+        }
         findViewById(R.id.btnChangePassword).setOnClickListener(v -> showChangePasswordDialog());
         findViewById(R.id.btnLogout).setOnClickListener(v -> confirmLogout());
+    }
+
+    /** Member: show how many librarian replies are unread (live; removed in onStop). */
+    @Override
+    protected void onStart() {
+        super.onStart();
+        FirebaseUser user = auth.getCurrentUser();
+        if (user == null || session.isAdmin()) return;
+        MaterialButton btnChat = findViewById(R.id.btnChat);
+        db.collection(Constants.COL_CHATS).document(user.getUid())
+                .addSnapshotListener(this, (doc, e) -> {
+                    Long unread = doc == null || e != null ? null : doc.getLong("unreadByMember");
+                    btnChat.setText(unread != null && unread > 0
+                            ? "Chat with Librarian (" + unread + " new)"
+                            : "Chat with Librarian");
+                });
     }
 
     private void loadProfile() {

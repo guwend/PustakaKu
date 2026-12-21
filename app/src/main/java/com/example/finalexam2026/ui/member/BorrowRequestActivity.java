@@ -5,20 +5,25 @@ import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.ArrayAdapter;
-import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
 import com.example.finalexam2026.R;
+import com.example.finalexam2026.adapter.SelectedBookAdapter;
 import com.example.finalexam2026.model.Book;
 import com.example.finalexam2026.model.BorrowRecord;
 import com.example.finalexam2026.ui.BaseActivity;
+import com.example.finalexam2026.util.BorrowCartManager;
 import com.example.finalexam2026.util.Constants;
 import com.example.finalexam2026.util.DateUtils;
-import com.example.finalexam2026.util.ImageUtils;
 import com.example.finalexam2026.util.SessionManager;
+import com.google.android.gms.tasks.Task;
+import com.google.android.gms.tasks.Tasks;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -27,30 +32,40 @@ import com.google.android.material.textfield.TextInputLayout;
 import com.google.firebase.auth.AuthCredential;
 import com.google.firebase.auth.EmailAuthProvider;
 import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.CollectionReference;
 import com.google.firebase.firestore.DocumentReference;
 import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.WriteBatch;
 
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * The borrowing form (university requirement). Components:
  *  TextInputEditText (Member ID, Notes), password TextInputEditText with toggle,
  *  Spinner (pickup location), SeekBar (1-14 days), CheckBox (rules), MaterialButton (submit).
- * On submit: validate -> re-check password with Firebase Auth -> check stock and duplicates
- * -> save borrowings/{borrowId} with status "Pending".
+ *
+ * One form can request several books at once: the catalog passes the selected books
+ * (EXTRA_BOOKS), BookDetailActivity passes a single book (EXTRA_BOOK).
+ * On submit: validate -> re-check password with Firebase Auth -> check duplicates,
+ * the active-loan limit and stock -> save one borrowings/{borrowId} per book with
+ * status "Pending" in a single WriteBatch (all requests are saved, or none).
  */
 public class BorrowRequestActivity extends BaseActivity {
 
-    private static final int MAX_ACTIVE_BORROWINGS = 3;
-
-    private Book book;
+    private final List<Book> books = new ArrayList<>();
+    private boolean fromCart;
     private SessionManager session;
+    private SelectedBookAdapter selectedAdapter;
 
     private TextInputLayout tilMemberId, tilPassword;
     private TextInputEditText etMemberId, etNotes, etPassword;
     private Spinner spinnerPickup;
     private SeekBar seekBarDuration;
-    private TextView tvDuration, tvReturnDate;
+    private TextView tvDuration, tvReturnDate, tvSelectedHeader;
     private MaterialCheckBox cbAgree;
     private MaterialButton btnSubmit;
     private ProgressBar progressBar;
@@ -58,22 +73,30 @@ public class BorrowRequestActivity extends BaseActivity {
     private int durationDays = Constants.DEFAULT_BORROW_DAYS;
 
     @Override
+    @SuppressWarnings("unchecked")
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_borrow_request);
         setupToolbar("Borrow Request", true);
         session = new SessionManager(this);
 
-        // Book passed with the Intent from BookDetailActivity
-        book = (Book) getIntent().getSerializableExtra(Constants.EXTRA_BOOK);
-        if (book == null) {
+        // Books passed with the Intent: a list from the catalog, or one book from BookDetailActivity
+        ArrayList<Book> passed = (ArrayList<Book>) getIntent().getSerializableExtra(Constants.EXTRA_BOOKS);
+        if (passed != null) {
+            books.addAll(passed);
+        } else {
+            Book single = (Book) getIntent().getSerializableExtra(Constants.EXTRA_BOOK);
+            if (single != null) books.add(single);
+        }
+        fromCart = getIntent().getBooleanExtra(Constants.EXTRA_FROM_CART, false);
+        if (books.isEmpty()) {
             toast("No book selected");
             finish();
             return;
         }
 
         bindViews();
-        showBookSummary();
+        setupSelectedBooks();
         setupSpinner();
         setupSeekBar();
 
@@ -91,17 +114,40 @@ public class BorrowRequestActivity extends BaseActivity {
         seekBarDuration = findViewById(R.id.seekBarDuration);
         tvDuration = findViewById(R.id.tvDuration);
         tvReturnDate = findViewById(R.id.tvReturnDate);
+        tvSelectedHeader = findViewById(R.id.tvSelectedHeader);
         cbAgree = findViewById(R.id.cbAgree);
         btnSubmit = findViewById(R.id.btnSubmit);
         progressBar = findViewById(R.id.progressBar);
     }
 
-    private void showBookSummary() {
-        ImageView ivCover = findViewById(R.id.ivCover);
-        ImageUtils.loadCover(ivCover, book.getCoverUrl());
-        ((TextView) findViewById(R.id.tvBookTitle)).setText(book.getTitle());
-        ((TextView) findViewById(R.id.tvBookAuthor)).setText(book.getAuthor());
-        ((TextView) findViewById(R.id.tvBookStock)).setText(book.getAvailableStock() + " copies available");
+    // ---------------------------------------------------------------- selected books
+
+    private void setupSelectedBooks() {
+        RecyclerView rv = findViewById(R.id.rvSelectedBooks);
+        rv.setLayoutManager(new LinearLayoutManager(this));
+        selectedAdapter = new SelectedBookAdapter(books, this::removeBook);
+        rv.setAdapter(selectedAdapter);
+        updateSelectedHeader();
+    }
+
+    /** "X" on a row: drop the book (also from the catalog selection). No books left -> close. */
+    private void removeBook(Book book) {
+        int index = books.indexOf(book);
+        if (index < 0) return;
+        books.remove(index);
+        selectedAdapter.notifyItemRemoved(index);
+        if (fromCart) BorrowCartManager.getInstance().remove(book.getBookId());
+        updateSelectedHeader();
+        if (books.isEmpty()) {
+            toast("No books left in this request");
+            finish();
+        }
+    }
+
+    private void updateSelectedHeader() {
+        int n = books.size();
+        tvSelectedHeader.setText("Selected Books (" + n + ")");
+        btnSubmit.setText(n > 1 ? "Submit Request (" + n + " books)" : "Submit Request");
     }
 
     /** Spinner filled from the string-array "pickup_locations". */
@@ -181,31 +227,44 @@ public class BorrowRequestActivity extends BaseActivity {
                 });
     }
 
-    /** Step 2: no duplicate request for the same book, and max 3 active loans. */
+    /**
+     * Step 2: none of the books may already be requested or on loan, and the active
+     * loans plus this request must stay within MAX_ACTIVE_BORROWINGS.
+     */
     private void checkActiveBorrowings(String uid) {
         db.collection(Constants.COL_BORROWINGS)
                 .whereEqualTo("userId", uid)
                 .get()
                 .addOnSuccessListener(snapshot -> {
                     int active = 0;
+                    Set<String> activeBookIds = new HashSet<>();
                     for (DocumentSnapshot doc : snapshot.getDocuments()) {
                         String status = doc.getString("status");
-                        boolean isActive = Constants.STATUS_PENDING.equals(status)
-                                || Constants.STATUS_APPROVED.equals(status);
-                        if (!isActive) continue;
-                        active++;
-                        if (book.getBookId().equals(doc.getString("bookId"))) {
-                            setLoading(false);
-                            showInfoDialog("Already requested",
-                                    "You already have an active request or loan for this book.");
-                            return;
+                        if (Constants.STATUS_PENDING.equals(status) || Constants.STATUS_APPROVED.equals(status)) {
+                            active++;
+                            activeBookIds.add(doc.getString("bookId"));
                         }
                     }
-                    if (active >= MAX_ACTIVE_BORROWINGS) {
+
+                    List<Book> duplicates = new ArrayList<>();
+                    for (Book b : books) if (activeBookIds.contains(b.getBookId())) duplicates.add(b);
+                    if (!duplicates.isEmpty()) {
                         setLoading(false);
+                        showRemoveDialog("Already requested",
+                                "You already have an active request or loan for:", duplicates);
+                        return;
+                    }
+
+                    int max = Constants.MAX_ACTIVE_BORROWINGS;
+                    if (active + books.size() > max) {
+                        setLoading(false);
+                        int left = Math.max(0, max - active);
                         showInfoDialog("Borrowing limit reached",
-                                "You can have at most " + MAX_ACTIVE_BORROWINGS
-                                        + " active borrowings. Return a book first.");
+                                "You can have at most " + max + " active borrowings and you already have "
+                                        + active + ".\n\n" + (left == 0
+                                        ? "Return a book first."
+                                        : "Remove books from the list so at most " + left
+                                        + (left == 1 ? " book remains." : " books remain.")));
                         return;
                     }
                     checkStockAndSave(uid);
@@ -213,52 +272,77 @@ public class BorrowRequestActivity extends BaseActivity {
                 .addOnFailureListener(this::onError);
     }
 
-    /** Step 3: make sure a copy is still available, then save the request. */
+    /** Step 3: read every selected book again and make sure a copy is still available. */
     private void checkStockAndSave(String uid) {
-        db.collection(Constants.COL_BOOKS).document(book.getBookId()).get()
-                .addOnSuccessListener(doc -> {
-                    Long available = doc.getLong("availableStock");
-                    if (available == null || available <= 0) {
+        List<Task<DocumentSnapshot>> reads = new ArrayList<>();
+        for (Book b : books) reads.add(db.collection(Constants.COL_BOOKS).document(b.getBookId()).get());
+
+        Tasks.whenAllSuccess(reads)
+                .addOnSuccessListener(results -> {
+                    List<Book> unavailable = new ArrayList<>();
+                    for (int i = 0; i < books.size(); i++) {
+                        DocumentSnapshot doc = (DocumentSnapshot) results.get(i);
+                        Long available = doc.getLong("availableStock");
+                        Book b = books.get(i);
+                        if (available != null) b.setAvailableStock(available.intValue());
+                        if (!doc.exists() || available == null || available <= 0) unavailable.add(b);
+                    }
+                    selectedAdapter.notifyItemRangeChanged(0, books.size()); // show fresh stock
+                    if (!unavailable.isEmpty()) {
                         setLoading(false);
-                        showInfoDialog("Out of stock", "Sorry, all copies of this book were just borrowed.");
+                        showRemoveDialog("Out of stock",
+                                "Sorry, all copies of these books were just borrowed:", unavailable);
                         return;
                     }
-                    saveRequest(uid);
+                    saveRequests(uid);
                 })
                 .addOnFailureListener(this::onError);
     }
 
-    private void saveRequest(String uid) {
-        DocumentReference ref = db.collection(Constants.COL_BORROWINGS).document();
+    /**
+     * Step 4: one borrowings document per book, all with the same form data and groupId.
+     * A WriteBatch commits them atomically: either every request is saved or none is.
+     */
+    private void saveRequests(String uid) {
+        CollectionReference borrowings = db.collection(Constants.COL_BORROWINGS);
+        String groupId = borrowings.document().getId();
+        String pickup = spinnerPickup.getSelectedItem().toString();
+        String notes = text(etNotes);
         Date now = new Date();
+        Date expectedReturn = DateUtils.addDays(now, durationDays);
 
-        BorrowRecord record = new BorrowRecord();
-        record.setBorrowId(ref.getId());
-        record.setUserId(uid);
-        record.setUserName(session.getName());
-        record.setMemberId(session.getMemberId());
-        record.setBookId(book.getBookId());
-        record.setBookTitle(book.getTitle());
-        record.setCoverUrl(book.getCoverUrl());
-        record.setPickupLocation(spinnerPickup.getSelectedItem().toString());
-        record.setNotes(text(etNotes));
-        record.setDurationDays(durationDays);
-        record.setBorrowDate(now);
-        record.setExpectedReturnDate(DateUtils.addDays(now, durationDays));
-        record.setReturnDate(null);
-        record.setStatus(Constants.STATUS_PENDING);
+        WriteBatch batch = db.batch();
+        List<String> bookIds = new ArrayList<>();
+        for (Book b : books) {
+            DocumentReference ref = borrowings.document();
+            BorrowRecord record = new BorrowRecord();
+            record.setBorrowId(ref.getId());
+            record.setGroupId(groupId);
+            record.setUserId(uid);
+            record.setUserName(session.getName());
+            record.setMemberId(session.getMemberId());
+            record.setBookId(b.getBookId());
+            record.setBookTitle(b.getTitle());
+            record.setCoverUrl(b.getCoverUrl());
+            record.setPickupLocation(pickup);
+            record.setNotes(notes);
+            record.setDurationDays(durationDays);
+            record.setBorrowDate(now);
+            record.setExpectedReturnDate(expectedReturn);
+            record.setReturnDate(null);
+            record.setStatus(Constants.STATUS_PENDING);
+            batch.set(ref, record);
+            bookIds.add(b.getBookId());
+        }
 
-        ref.set(record)
+        int count = bookIds.size();
+        batch.commit()
                 .addOnSuccessListener(unused -> {
                     setLoading(false);
-                    new MaterialAlertDialogBuilder(this)
-                            .setTitle("Request submitted")
-                            .setMessage("Your request for \"" + book.getTitle() + "\" is waiting for librarian approval.\n\n"
-                                    + "Pickup: " + record.getPickupLocation() + "\n"
-                                    + "Duration: " + durationDays + " days")
-                            .setCancelable(false)
-                            .setPositiveButton("View My Borrowings", (d, w) -> openMyBorrowings())
-                            .show();
+                    BorrowCartManager.getInstance().removeAll(bookIds);
+                    toast(count == 1 ? "Borrowing request submitted!"
+                            : count + " borrowing requests submitted!");
+                    openMyBorrowings();
                 })
                 .addOnFailureListener(this::onError);
     }
@@ -274,6 +358,24 @@ public class BorrowRequestActivity extends BaseActivity {
     private void onError(Exception e) {
         setLoading(false);
         toast("Failed: " + errorMessage(e));
+    }
+
+    /** Lists the problem books and offers to drop them, so the rest can be submitted. */
+    private void showRemoveDialog(String title, String intro, List<Book> problemBooks) {
+        StringBuilder msg = new StringBuilder(intro).append("\n");
+        for (Book b : problemBooks) msg.append("\n\u2022 ").append(b.getTitle());
+        boolean all = problemBooks.size() == books.size();
+        msg.append("\n\n").append(all
+                ? "Remove them to go back to the catalog."
+                : "Remove them from this request, then submit again.");
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(title)
+                .setMessage(msg.toString())
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton(problemBooks.size() == 1 ? "Remove book" : "Remove books", (d, w) -> {
+                    for (Book b : new ArrayList<>(problemBooks)) removeBook(b);
+                })
+                .show();
     }
 
     private void showInfoDialog(String title, String message) {

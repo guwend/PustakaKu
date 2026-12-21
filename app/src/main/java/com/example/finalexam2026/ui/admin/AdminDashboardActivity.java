@@ -15,11 +15,12 @@ import com.example.finalexam2026.util.Constants;
 import com.example.finalexam2026.util.NavHelper;
 import com.example.finalexam2026.util.SessionManager;
 import com.google.firebase.firestore.AggregateSource;
+import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.Query;
 
 /**
  * Admin hub: four live counters (Firestore count() aggregation queries)
- * and shortcuts to every management screen.
+ * and shortcuts to every management screen, including the member chat inbox.
  */
 public class AdminDashboardActivity extends BaseActivity {
 
@@ -44,11 +45,36 @@ public class AdminDashboardActivity extends BaseActivity {
         setupAction(R.id.actionAdd, R.drawable.ic_add, "Add New Book", "Auto-fill by ISBN or title", AddEditBookActivity.class);
         setupAction(R.id.actionBulk, R.drawable.ic_library_add, "Bulk Import", "Add many books from a list of ISBNs", BulkImportActivity.class);
         setupAction(R.id.actionRequests, R.drawable.ic_inbox, "Borrowing Requests", "Approve or reject requests", BorrowingManagementActivity.class);
+        setupAction(R.id.actionMessages, R.drawable.ic_chat, "Member Messages", "Reply to members' private chats", AdminChatListActivity.class);
         setupAction(R.id.actionReturns, R.drawable.ic_return, "Process Returns", "Mark borrowed books as returned", ReturnManagementActivity.class);
 
         swipeRefresh = findViewById(R.id.swipeRefresh);
         swipeRefresh.setColorSchemeResources(R.color.navy_primary);
         swipeRefresh.setOnRefreshListener(this::loadCounts);
+    }
+
+    /** Live unread badge on "Member Messages" (activity-scoped listener, removed in onStop). */
+    @Override
+    protected void onStart() {
+        super.onStart();
+        View row = findViewById(R.id.actionMessages);
+        TextView badge = row.findViewById(R.id.tvBadge);
+        TextView subtitle = row.findViewById(R.id.tvSubtitle);
+        db.collection(Constants.COL_CHATS)
+                .whereGreaterThan("unreadByAdmin", 0)
+                .addSnapshotListener(this, (snapshot, e) -> {
+                    if (e != null || snapshot == null) return; // e.g. chat rules not published yet
+                    long unread = 0;
+                    for (DocumentSnapshot doc : snapshot.getDocuments()) {
+                        Long n = doc.getLong("unreadByAdmin");
+                        if (n != null) unread += n;
+                    }
+                    badge.setVisibility(unread > 0 ? View.VISIBLE : View.GONE);
+                    badge.setText(unread > 99 ? "99+" : String.valueOf(unread));
+                    subtitle.setText(unread > 0
+                            ? unread + (unread == 1 ? " unread message" : " unread messages")
+                            : "Reply to members' private chats");
+                });
     }
 
     @Override

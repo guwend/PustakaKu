@@ -40,6 +40,7 @@
 
         <!-- Shared by both roles -->
         <activity android:name=".ui.common.ProfileActivity" />
+        <activity android:name=".ui.common.PrivateChatActivity" android:windowSoftInputMode="adjustResize" />
 
         <!-- Admin -->
         <activity android:name=".ui.admin.AdminDashboardActivity" android:launchMode="singleTop" />
@@ -48,6 +49,7 @@
         <activity android:name=".ui.admin.BulkImportActivity" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.admin.BorrowingManagementActivity" />
         <activity android:name=".ui.admin.ReturnManagementActivity" />
+        <activity android:name=".ui.admin.AdminChatListActivity" />
     </application>
 
 </manifest>

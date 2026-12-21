@@ -80,12 +80,26 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- Member: "Chat with Librarian" · Admin: "Member Messages" -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnChat"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginTop="20dp"
+                android:text="Chat with Librarian"
+                android:textColor="@color/navy_primary"
+                app:cornerRadius="14dp"
+                app:icon="@drawable/ic_chat"
+                app:iconTint="@color/navy_primary"
+                app:strokeColor="@color/navy_primary" />
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnChangePassword"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="12dp"
                 android:text="Change Password"
                 app:cornerRadius="14dp"
                 app:icon="@drawable/ic_lock" />
