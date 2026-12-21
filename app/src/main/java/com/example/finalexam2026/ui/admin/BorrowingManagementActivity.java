@@ -1,10 +1,16 @@
 package com.example.finalexam2026.ui.admin;
 
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.Button;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -17,6 +23,8 @@ import com.example.finalexam2026.util.DateUtils;
 import com.example.finalexam2026.util.NavHelper;
 import com.example.finalexam2026.util.UiUtils;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 import com.google.firebase.firestore.DocumentReference;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestoreException;
@@ -29,6 +37,7 @@ import java.util.List;
 /**
  * Incoming "Pending" requests. Approve runs a Firestore transaction that
  * decreases books/{bookId}.availableStock and marks the request "Approved".
+ * Both Approve and Reject save an adminNote that the member sees in My Borrowings.
  */
 public class BorrowingManagementActivity extends BaseActivity implements BorrowingAdapter.Listener {
 
@@ -91,38 +100,86 @@ public class BorrowingManagementActivity extends BaseActivity implements Borrowi
     /** Approve button */
     @Override
     public void onPrimaryAction(BorrowRecord record) {
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Approve request?")
-                .setMessage("Lend \"" + record.getBookTitle() + "\" to " + record.getUserName()
-                        + " for " + record.getDurationDays() + " days?")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Approve", (d, w) -> approve(record))
-                .show();
+        showDecisionDialog(record, true);
     }
 
     /** Reject button */
     @Override
     public void onSecondaryAction(BorrowRecord record) {
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Reject request?")
-                .setMessage("Reject " + record.getUserName() + "'s request for \"" + record.getBookTitle() + "\"?")
+        showDecisionDialog(record, false);
+    }
+
+    /**
+     * One dialog for both decisions, with a note the member sees on their card
+     * (My Borrowings). The note is optional when approving and required when rejecting.
+     */
+    private void showDecisionDialog(BorrowRecord record, boolean approve) {
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_admin_note, null);
+        TextInputLayout tilNote = view.findViewById(R.id.tilNote);
+        TextInputEditText etNote = view.findViewById(R.id.etNote);
+        tilNote.setHint(approve
+                ? "Note for member (optional, e.g. pickup desk/time)"
+                : "Reason for rejection (required)");
+
+        String book = "\"" + record.getBookTitle() + "\"";
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(approve ? "Approve Request" : "Reject Request")
+                .setMessage(approve
+                        ? "Approve " + book + " for " + record.getUserName()
+                                + "? Available stock will be reduced by 1."
+                        : "Reject " + book + " for " + record.getUserName() + "?")
+                .setView(view)
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Reject", (d, w) ->
-                        db.collection(Constants.COL_BORROWINGS).document(record.getBorrowId())
-                                .update("status", Constants.STATUS_REJECTED)
-                                .addOnSuccessListener(unused -> {
-                                    toast("Request rejected");
-                                    loadRequests();
-                                })
-                                .addOnFailureListener(e -> toast("Failed: " + errorMessage(e))))
-                .show();
+                .setPositiveButton(approve ? "Approve" : "Reject", null)
+                .create();
+
+        // Clear the "reason required" error as soon as the admin starts typing
+        etNote.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                tilNote.setError(null);
+            }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+
+        // Override the positive button so the dialog stays open while the reason is missing
+        dialog.setOnShowListener(d -> {
+            Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            positive.setTextColor(ContextCompat.getColor(this, approve ? R.color.success : R.color.error));
+            positive.setOnClickListener(v -> {
+                String note = etNote.getText() == null ? "" : etNote.getText().toString().trim();
+                if (!approve && note.isEmpty()) {
+                    tilNote.setError("Please provide a reason for rejecting this request.");
+                    return;
+                }
+                dialog.dismiss();
+                if (approve) approve(record, note);
+                else reject(record, note);
+            });
+        });
+        dialog.show();
+    }
+
+    private void reject(BorrowRecord record, String reason) {
+        progressBar.setVisibility(View.VISIBLE);
+        db.collection(Constants.COL_BORROWINGS).document(record.getBorrowId())
+                .update("status", Constants.STATUS_REJECTED,
+                        "adminNote", reason)
+                .addOnSuccessListener(unused -> {
+                    toast("Request rejected");
+                    loadRequests();
+                })
+                .addOnFailureListener(e -> {
+                    progressBar.setVisibility(View.GONE);
+                    toast("Failed: " + errorMessage(e));
+                });
     }
 
     /**
      * Transaction: both documents change together or not at all, so the stock
      * can never go below zero even if two admins approve at the same time.
      */
-    private void approve(BorrowRecord record) {
+    private void approve(BorrowRecord record, String note) {
         DocumentReference bookRef = db.collection(Constants.COL_BOOKS).document(record.getBookId());
         DocumentReference recordRef = db.collection(Constants.COL_BORROWINGS).document(record.getBorrowId());
         progressBar.setVisibility(View.VISIBLE);
@@ -145,6 +202,7 @@ public class BorrowingManagementActivity extends BaseActivity implements Borrowi
             transaction.update(bookRef, "availableStock", available - 1);
             transaction.update(recordRef,
                     "status", Constants.STATUS_APPROVED,
+                    "adminNote", note,
                     "borrowDate", now,
                     "expectedReturnDate", DateUtils.addDays(now, record.getDurationDays()));
             return null;

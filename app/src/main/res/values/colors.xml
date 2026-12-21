@@ -16,6 +16,11 @@
     <color name="status_returned">#6C7A89</color>
     <color name="chat_incoming_text">#172536</color>
 
+    <!-- Admin note box on borrowing cards -->
+    <color name="note_text">#172536</color>
+    <color name="note_rejected_bg">#FDECEA</color>
+    <color name="note_returned_bg">#F1F3F6</color>
+
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 </resources>

@@ -92,6 +92,20 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Librarian's note (Approved / Returned) or rejection reason; hidden when empty -->
+        <TextView
+            android:id="@+id/tvAdminNote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_admin_note"
+            android:lineSpacingExtra="2dp"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp"
+            android:textColor="@color/note_text"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/layoutActions"
             android:layout_width="match_parent"

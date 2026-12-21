@@ -23,6 +23,8 @@ public class BorrowRecord {
     private String status;
     /** Shared by all requests submitted together from one borrowing form. */
     private String groupId;
+    /** Librarian's note when approving (e.g. pickup desk) or reason when rejecting. */
+    private String adminNote = "";
 
     /** Empty constructor required by Firestore's toObject(). */
     public BorrowRecord() {
@@ -72,4 +74,7 @@ public class BorrowRecord {
 
     public String getGroupId() { return groupId; }
     public void setGroupId(String groupId) { this.groupId = groupId; }
+
+    public String getAdminNote() { return adminNote; }
+    public void setAdminNote(String adminNote) { this.adminNote = adminNote; }
 }

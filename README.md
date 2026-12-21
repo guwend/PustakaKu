@@ -136,7 +136,7 @@ No composite indexes are needed. Every query uses a single `where` or a single `
 |---|---|
 | `users/{uid}` | `uid`, `name`, `email`, `role` (`member`/`admin`), `memberId` (e.g. `PK2026-48213`), `createdAt` |
 | `books/{bookId}` | `bookId`, `isbn`, `title`, `author`, `publisher`, `publishedDate`, `category`, `description`, `coverUrl`, `totalStock`, `availableStock`, `createdAt` |
-| `borrowings/{borrowId}` | `borrowId`, `userId`, `userName`, `memberId`, `bookId`, `bookTitle`, `coverUrl`, `pickupLocation`, `notes`, `durationDays`, `borrowDate`, `expectedReturnDate`, `returnDate`, `status` (`Pending`/`Approved`/`Rejected`/`Returned`), `groupId` (same for books requested together) |
+| `borrowings/{borrowId}` | `borrowId`, `userId`, `userName`, `memberId`, `bookId`, `bookTitle`, `coverUrl`, `pickupLocation`, `notes`, `durationDays`, `borrowDate`, `expectedReturnDate`, `returnDate`, `status` (`Pending`/`Approved`/`Rejected`/`Returned`), `groupId` (same for books requested together), `adminNote` (librarian's note when approving, required reason when rejecting) |
 | `chats/{memberUid}` | `memberUid`, `memberName`, `memberId`, `lastMessage`, `lastSenderRole`, `lastTimestamp`, `unreadByAdmin`, `unreadByMember` |
 | `chats/{memberUid}/messages/{messageId}` | `messageId`, `senderUid`, `senderRole` (`member`/`admin`), `text`, `timestamp` (server time), `bookRefTitle` (optional) |
 
@@ -144,7 +144,7 @@ Borrowing several books at once: in the **Catalog**, tap the **+** in the corner
 
 Private chat: every member has **one isolated room** at `chats/{memberUid}` (their Firebase Auth uid is the document ID, so conversations never mix). A member opens it with **Chat Admin** on a borrowing card (the book is shown as *Regarding: …* and attached to the messages) or **Chat with Librarian** in Profile. The admin sees all rooms in **Member Messages**, newest first. Messages arrive in real time (`addSnapshotListener`), are ordered by the server timestamp, and each send updates the room's last message and the other side's unread counter in one `WriteBatch`.
 
-Borrowing flow: **Pending** (the member submits) → **Approved** (the admin approves, `availableStock - 1`) → **Returned** (the admin processes the return, `availableStock + 1`). The admin can also move a Pending request to **Rejected**.
+Borrowing flow: **Pending** (the member submits) → **Approved** (the admin approves, `availableStock - 1`) → **Returned** (the admin processes the return, `availableStock + 1`). The admin can also move a Pending request to **Rejected**. Both decisions open a dialog with an **admin note**: optional when approving (e.g. pickup desk/time), required when rejecting (the reason). The member sees it on the borrowing card in **My Borrowings**: an "Admin note" box (light blue when Approved, light gray when Returned) or a light red "Rejection reason" box (Rejected).
 
 ---
 

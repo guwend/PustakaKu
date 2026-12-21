@@ -1,6 +1,12 @@
 package com.example.finalexam2026.adapter;
 
 import android.annotation.SuppressLint;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.StyleSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -10,6 +16,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.finalexam2026.R;
@@ -106,6 +113,8 @@ public class BorrowingAdapter extends RecyclerView.Adapter<BorrowingAdapter.View
             h.tvExtra.setText("Note: " + r.getNotes());
         }
 
+        bindAdminNote(h, r);
+
         // Action buttons depend on mode and status
         h.layoutActions.setVisibility(View.GONE);
         h.btnPrimary.setVisibility(View.VISIBLE);
@@ -135,6 +144,37 @@ public class BorrowingAdapter extends RecyclerView.Adapter<BorrowingAdapter.View
         h.btnSecondary.setOnClickListener(v -> listener.onSecondaryAction(r));
     }
 
+    /**
+     * Note box written by the admin when approving or rejecting. Colour follows the
+     * status: light blue (Approved), light red (Rejected), light gray (Returned).
+     */
+    private static void bindAdminNote(ViewHolder h, BorrowRecord r) {
+        String note = r.getAdminNote() == null ? "" : r.getAdminNote().trim();
+        if (note.isEmpty()) {
+            h.tvAdminNote.setVisibility(View.GONE);
+            return;
+        }
+        Context c = h.itemView.getContext();
+        boolean rejected = Constants.STATUS_REJECTED.equals(r.getStatus());
+        int background;
+        if (rejected) {
+            background = R.color.note_rejected_bg;
+        } else if (Constants.STATUS_RETURNED.equals(r.getStatus())) {
+            background = R.color.note_returned_bg;
+        } else {
+            background = R.color.blue_light;
+        }
+
+        String label = rejected ? "Rejection reason: " : "Admin note: ";
+        SpannableStringBuilder text = new SpannableStringBuilder(label + note);
+        text.setSpan(new StyleSpan(Typeface.BOLD), 0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        h.tvAdminNote.setText(text);
+        h.tvAdminNote.setTextColor(ContextCompat.getColor(c, rejected ? R.color.error : R.color.note_text));
+        ViewCompat.setBackgroundTintList(h.tvAdminNote,
+                ColorStateList.valueOf(ContextCompat.getColor(c, background)));
+        h.tvAdminNote.setVisibility(View.VISIBLE);
+    }
+
     @Override
     public int getItemCount() {
         return records.size();
@@ -142,7 +182,7 @@ public class BorrowingAdapter extends RecyclerView.Adapter<BorrowingAdapter.View
 
     public static class ViewHolder extends RecyclerView.ViewHolder {
         final ImageView ivCover;
-        final TextView tvTitle, tvStatus, tvMember, tvPickup, tvDates, tvExtra;
+        final TextView tvTitle, tvStatus, tvMember, tvPickup, tvDates, tvExtra, tvAdminNote;
         final LinearLayout layoutActions;
         final MaterialButton btnPrimary, btnSecondary, btnChat;
 
@@ -155,6 +195,7 @@ public class BorrowingAdapter extends RecyclerView.Adapter<BorrowingAdapter.View
             tvPickup = itemView.findViewById(R.id.tvPickup);
             tvDates = itemView.findViewById(R.id.tvDates);
             tvExtra = itemView.findViewById(R.id.tvExtra);
+            tvAdminNote = itemView.findViewById(R.id.tvAdminNote);
             layoutActions = itemView.findViewById(R.id.layoutActions);
             btnPrimary = itemView.findViewById(R.id.btnPrimary);
             btnSecondary = itemView.findViewById(R.id.btnSecondary);
